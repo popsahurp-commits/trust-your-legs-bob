@@ -68,7 +68,7 @@ jobs:
         if: steps.cache-xsdk.outputs.cache-hit != 'true'
         run: |
           mkdir -p deps
-          git clone --depth=1 https://github.com "${XSDK_DIR}"
+          git clone --depth=1 https://github.com/xenosworks/xsdk.git "${XSDK_DIR}"
           cd "${XSDK_DIR}"
           bash tools/toolchain/build.sh
           export PATH="$HOME/xsdk-gcc/bin:$PATH"
@@ -81,7 +81,7 @@ jobs:
         if: steps.cache-xsdk.outputs.cache-hit != 'true'
         run: |
           export PATH="$HOME/xsdk-gcc/bin:$PATH"
-          git clone --depth=1 -b xenon https://github.com "${SDL_XENON_DIR}"
+          git clone --depth=1 -b xenon https://github.com/xenosworks/SDL-xenon.git "${SDL_XENON_DIR}"
           cmake -S "${SDL_XENON_DIR}" -B "${SDL_XENON_DIR}/build-xsdk" -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="${XSDK_DIR}/cmake/xsdk.cmake" \
             -DCMAKE_BUILD_TYPE=Release \
