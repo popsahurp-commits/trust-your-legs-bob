@@ -62,7 +62,7 @@ jobs:
             deps/xsdk
             deps/SDL-xenon
             ~/xsdk-gcc
-          key: xenosworks-xsdk-sdl3-${{ runner.os }}-v2
+          key: xenosworks-xsdk-sdl3-${{ runner.os }}-v3
 
       - name: Clone & build xenosworks/xsdk toolchain and libxsdk.a
         if: steps.cache-xsdk.outputs.cache-hit != 'true'
@@ -72,10 +72,8 @@ jobs:
           cd "${XSDK_DIR}"
           bash tools/toolchain/build.sh
           export PATH="$HOME/xsdk-gcc/bin:$PATH"
-          cmake -S "${XSDK_DIR}" -B "${XSDK_DIR}/build" -G Ninja \
-            -DCMAKE_TOOLCHAIN_FILE="${XSDK_DIR}/cmake/xsdk.cmake" \
-            -DCMAKE_BUILD_TYPE=Release
-          cmake --build "${XSDK_DIR}/build" --target xsdk
+          make build/libxsdk.a -j"$(nproc)"
+          ls -lh "${XSDK_DIR}/build/libxsdk.a"
 
       - name: Clone & build xenosworks/SDL-xenon (SDL3)
         if: steps.cache-xsdk.outputs.cache-hit != 'true'
