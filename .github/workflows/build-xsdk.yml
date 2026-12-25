@@ -81,16 +81,17 @@ jobs:
                   continue
               content = parts[i+1].lstrip("\r\n ")
               if content.count("\n") < 5:
+                  # Safely expand single-line exported C++ without eating code after // comments
                   content = re.sub(r'\s+(#(?:include|ifndef|define|endif|if|else|pragma)\b)', r'\n\1', content)
                   content = re.sub(r'(#include\s+<[^>]+>|#include\s+"[^"]+"|#define\s+\S+)\s+', r'\1\n', content)
-                  content = re.sub(r'//[^\n]*', '', content)
+                  content = re.sub(r'\s+//\s+[A-Z][^\n;{]*?\s+(?=(?:namespace|struct|class|enum|constexpr|static|inline|void|int|float|bool|const|for|if|while|return|SDL_|Bob::|\}|#))', r'\n', content)
+                  content = re.sub(r'\s+//\s+[^\n;{]*$', '', content)
               os.makedirs(os.path.dirname(path), exist_ok=True)
               with open(path, "w", encoding="utf-8") as out:
                   out.write("#include <stdint.h>\n" + content + "\n")
               print("Unpacked:", path, len(content), "bytes")
           EOF
 
-          # Provide C math/stdlib shims in case newlib sysroot headers are absent
           mkdir -p xenon/compat
           cat << 'EOF' > xenon/compat/math.h
           #ifndef COMPAT_MATH_H
@@ -107,6 +108,8 @@ jobs:
           double floor(double x);
           double ceil(double x);
           double hypot(double x, double y);
+          double exp(double x);
+          double pow(double x, double y);
           float sinf(float x);
           float cosf(float x);
           float tanf(float x);
@@ -116,6 +119,8 @@ jobs:
           float floorf(float x);
           float ceilf(float x);
           float hypotf(float x, float y);
+          float expf(float x);
+          float powf(float x, float y);
           #ifdef __cplusplus
           }
           #endif
@@ -185,4 +190,3 @@ jobs:
         with:
           name: trust-your-legs-bob-xsdk-Release
           path: xenon/dist/default.xex
-
