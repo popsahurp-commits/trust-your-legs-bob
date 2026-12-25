@@ -44,23 +44,21 @@ jobs:
           python3 -c '
           import os, re
           t = open("Bubu.txt", encoding="utf-8", errors="ignore").read().replace("\x00", "")
-          parts = re.split(r"// ={10,}\s*// FILE:\s*(xenon/[^\s]+)\s*// ={10,}\s*", t)
+          parts = re.split(r"// ={10,}\s*// FILE:\s*(xenon/src/[^\s]+)\s*// ={10,}\s*", t)
           for i in range(1, len(parts), 2):
               p, c = parts[i].strip(), parts[i+1].strip()
-              if p.endswith("Makefile"): continue
               c = re.sub(r"\s+(#(?:include|ifndef|define|endif)\b)", r"\n\1", c)
               c = re.sub(r"(#include\s+<[^>]+>|#include\s+\"[^\"]+\"|#define\s+\S+)\s+", r"\1\n", c)
-              c = re.sub(r"//[^\n]*", "", c)
-              os.makedirs(os.path.dirname(p), exist_ok=True)
+              c = re.sub(r"\s+//[^\n;{}]*?(?=\s+(?:namespace|struct|class|enum|constexpr|static|inline|void|int|float|bool|const|for|if|while|return|SDL_|Bob::|Uint|Sint|\}|#))", "\n", c)
+              os.makedirs("xenon/src", exist_ok=True)
               open(p, "w").write("#include <stdint.h>\n" + c + "\n")
           '
           mkdir -p xenon/compat xenon/build xenon/dist
-          printf "extern \"C\"{double sin(double);double cos(double);double atan2(double,double);double sqrt(double);double fabs(double);double hypot(double,double);double exp(double);}\n" > xenon/compat/math.h
-          printf "#include <stddef.h>\nextern \"C\"{int abs(int);void* malloc(size_t);void free(void*);}\n" > xenon/compat/stdlib.h
+          printf 'extern "C"{double sin(double);double cos(double);double atan2(double,double);double sqrt(double);double fabs(double);double hypot(double,double);double exp(double);}\n' > xenon/compat/math.h
+          printf '#include <stddef.h>\nextern "C"{int abs(int);void* malloc(size_t);void free(void*);}\n' > xenon/compat/stdlib.h
           export PATH="$HOME/xsdk-gcc/bin:$PATH"
           INC="-Ixenon/src -I${XSDK_DIR}/include -I${XSDK_DIR}/src -I${SDL_XENON_DIR}/include -I${SDL_XENON_DIR}/build-xsdk/include-config-release -I${SDL_XENON_DIR}/build-xsdk/include -isystem xenon/compat"
-          FLAGS="-std=c++17 -mcpu=cell -mtune=cell -mbig-endian -O2 -w -fno-exceptions -fno-rtti"
-          powerpc-xsdk-elf-g++ $FLAGS $INC xenon/src/main.cpp xenon/src/game.cpp xenon/src/missions.cpp xenon/src/renderer.cpp -T${XSDK_DIR}/src/xsdk.ld -L${SDL_XENON_DIR}/build-xsdk -L${XSDK_DIR}/build -Wl,--start-group -lSDL3 -lxsdk -lstdc++ -lm -lc -Wl,--end-group -o xenon/build/game.elf
+          powerpc-xsdk-elf-g++ -std=c++17 -mcpu=cell -mtune=cell -mbig-endian -O2 -w -fno-exceptions -fno-rtti $INC xenon/src/main.cpp xenon/src/game.cpp xenon/src/missions.cpp xenon/src/renderer.cpp -T${XSDK_DIR}/src/xsdk.ld -L${SDL_XENON_DIR}/build-xsdk -L${XSDK_DIR}/build -Wl,--start-group -lSDL3 -lxsdk -lstdc++ -lm -lc -Wl,--end-group -o xenon/build/game.elf
           python3 "${XSDK_DIR}/tools/elf2xex.py" xenon/build/game.elf xenon/dist/default.xex
       - uses: actions/upload-artifact@v4
         with:
