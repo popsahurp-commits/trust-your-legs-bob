@@ -49,7 +49,7 @@ jobs:
               p, c = parts[i].strip(), parts[i+1].strip()
               c = re.sub(r"\s+(#(?:include|ifndef|define|endif)\b)", r"\n\1", c)
               c = re.sub(r"(#include\s+<[^>]+>|#include\s+\"[^\"]+\"|#define\s+\S+)\s+", r"\1\n", c)
-              c = re.sub(r"\s+//[^\n;{}]*?(?=\s+(?:namespace|struct|class|enum|constexpr|static|inline|void|int|float|bool|const|for|if|while|return|SDL_|Bob::|Uint|Sint|uint|\{|#))", "\n", c)
+              c = re.sub(r"//[^\"{}();]*?(?=\s*[\{\};#]|namespace|struct|class|enum|constexpr|static|inline|void|int|float|bool|const|for|if|while|return|SDL_|Bob::|Uint|Sint|uint)", "\n", c)
               os.makedirs("xenon/src", exist_ok=True)
               open(p, "w").write("#include <stdint.h>\n" + c + "\n")
           '
@@ -64,4 +64,3 @@ jobs:
         with:
           name: trust-your-legs-bob-xsdk-Release
           path: xenon/dist/default.xex
-
