@@ -67,34 +67,78 @@ jobs:
             ~/xsdk-gcc
           key: xenosworks-xsdk-sdl3-v5
 
-      - name: Split Bubu.txt into project files
+      - name: Split Bubu.txt & write Makefile
         run: |
           python3 - << 'EOF'
           import os, re
-          with open("Bubu.txt", "r", encoding="utf-8") as f:
+          with open("Bubu.txt", "r", encoding="utf-8", errors="ignore") as f:
               text = f.read()
-          parts = re.split(r'// =+\s*// FILE:\s*([^\s/]+(?:/[^\s/]+)+)\s*// =+\s*', text)
+
+          # Normalize UTF-16 null bytes if Samsung Notes saved as UTF-16
+          text = text.replace("\x00", "")
+
+          parts = re.split(r'//\s*=+\s*//\s*FILE:\s*([^\s/]+(?:/[^\s/]+)+)\s*//\s*=+\s*', text)
+          print("Matched sections:", (len(parts) - 1) // 2)
           for i in range(1, len(parts), 2):
               path = parts[i].strip()
-              if path.startswith(".github/"):
+              if not path.startswith("xenon/src/"):
                   continue
               content = parts[i+1].lstrip("\r\n ")
+              # If newlines were stripped into spaces, restore line breaks before preprocessor directives
+              if content.count("\n") < 5:
+                  content = re.sub(r'\s+(#(?:include|ifndef|define|endif|if|else|pragma)\b)', r'\n\1', content)
+                  content = re.sub(r'(#include\s+<[^>]+>|#include\s+"[^"]+"|#define\s+\S+)\s+', r'\1\n', content)
+                  content = re.sub(r'//[^\n]*', '', content)
               os.makedirs(os.path.dirname(path), exist_ok=True)
               with open(path, "w", encoding="utf-8") as out:
-                  out.write(content)
-              print("Unpacked:", path)
+                  out.write(content + "\n")
+              print("Unpacked:", path, len(content), "bytes")
+          EOF
+
+          cat << 'EOF' > xenon/Makefile
+          XSDK_DIR       ?= $(abspath ../deps/xsdk)
+          SDL_XENON_DIR  ?= $(abspath ../deps/SDL-xenon)
+          SDL_BUILD_DIR  ?= $(SDL_XENON_DIR)/build-xsdk
+          CXX            := $(HOME)/xsdk-gcc/bin/powerpc-xsdk-elf-g++
+          PYTHON         := python3
+          TARGET         := trust_your_legs_bob
+          BUILD_DIR      := build
+          SRC_DIR        := src
+          LINKER_SCRIPT  := $(XSDK_DIR)/src/xsdk.ld
+          ELF2XEX        := $(XSDK_DIR)/tools/elf2xex.py
+          ARCHFLAGS      := -mcpu=cell -mtune=cell -mbig-endian -ffunction-sections -fdata-sections
+          INCLUDES       := -I$(SRC_DIR) -I$(XSDK_DIR)/include -I$(XSDK_DIR)/src \
+                            -I$(SDL_XENON_DIR)/include -I$(SDL_BUILD_DIR)/include-config-release -I$(SDL_BUILD_DIR)/include
+          CXXFLAGS       := -std=c++17 $(ARCHFLAGS) -O2 -DNDEBUG -fomit-frame-pointer $(INCLUDES) -Wall -fno-exceptions -fno-rtti
+          LDFLAGS        := $(ARCHFLAGS) -T$(LINKER_SCRIPT) -Wl,--gc-sections -L$(SDL_BUILD_DIR) -L$(XSDK_DIR)/build
+          LIBS           := -Wl,--start-group -lSDL3 -lxsdk -lstdc++ -lm -lc -Wl,--end-group
+          SRCS           := $(SRC_DIR)/main.cpp $(SRC_DIR)/game.cpp $(SRC_DIR)/missions.cpp $(SRC_DIR)/renderer.cpp
+          OBJS           := $(patsubst $(SRC_DIR)/%.cpp,$(BUILD_DIR)/%.o,$(SRCS))
+          ELF_OUT        := $(BUILD_DIR)/$(TARGET).elf
+          XEX_OUT        := $(BUILD_DIR)/default.xex
+
+          all: $(XEX_OUT)
+          $(BUILD_DIR):
+          	@mkdir -p $(BUILD_DIR)
+          $(BUILD_DIR)/%.o: $(SRC_DIR)/%.cpp | $(BUILD_DIR)
+          	$(CXX) $(CXXFLAGS) -c $< -o $@
+          $(ELF_OUT): $(OBJS)
+          	$(CXX) $(LDFLAGS) $(OBJS) $(LIBS) -o $@
+          $(XEX_OUT): $(ELF_OUT)
+          	$(PYTHON) $(ELF2XEX) $(ELF_OUT) $(XEX_OUT)
           EOF
 
       - name: Compile & Pack default.xex
         working-directory: xenon
         run: |
           export PATH="$HOME/xsdk-gcc/bin:$PATH"
-          make XSDK_DIR="${XSDK_DIR}" SDL_XENON_DIR="${SDL_XENON_DIR}" CONFIG=Release -j"$(nproc)"
+          make XSDK_DIR="${XSDK_DIR}" SDL_XENON_DIR="${SDL_XENON_DIR}" -j"$(nproc)"
           mkdir -p dist
-          python3 "${XSDK_DIR}/tools/elf2xex.py" "build/${TARGET_NAME}.elf" "dist/default.xex"
+          cp build/default.xex dist/default.xex
 
       - name: Upload default.xex
         uses: actions/upload-artifact@v4
         with:
           name: trust-your-legs-bob-xsdk-Release
           path: xenon/dist/default.xex
+
