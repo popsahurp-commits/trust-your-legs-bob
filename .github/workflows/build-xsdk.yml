@@ -72,26 +72,22 @@ jobs:
           python3 - << 'EOF'
           import os, re
           with open("Bubu.txt", "r", encoding="utf-8", errors="ignore") as f:
-              text = f.read()
+              text = f.read().replace("\x00", "")
 
-          # Normalize UTF-16 null bytes if Samsung Notes saved as UTF-16
-          text = text.replace("\x00", "")
-
-          parts = re.split(r'//\s*=+\s*//\s*FILE:\s*([^\s/]+(?:/[^\s/]+)+)\s*//\s*=+\s*', text)
-          print("Matched sections:", (len(parts) - 1) // 2)
+          # Match only the exact // ==== // FILE: xenon/... // ==== headers
+          parts = re.split(r'// ={10,}\s*// FILE:\s*(xenon/[^\s]+)\s*// ={10,}\s*', text)
           for i in range(1, len(parts), 2):
               path = parts[i].strip()
               if not path.startswith("xenon/src/"):
                   continue
               content = parts[i+1].lstrip("\r\n ")
-              # If newlines were stripped into spaces, restore line breaks before preprocessor directives
               if content.count("\n") < 5:
                   content = re.sub(r'\s+(#(?:include|ifndef|define|endif|if|else|pragma)\b)', r'\n\1', content)
                   content = re.sub(r'(#include\s+<[^>]+>|#include\s+"[^"]+"|#define\s+\S+)\s+', r'\1\n', content)
                   content = re.sub(r'//[^\n]*', '', content)
               os.makedirs(os.path.dirname(path), exist_ok=True)
               with open(path, "w", encoding="utf-8") as out:
-                  out.write(content + "\n")
+                  out.write("#include <stdint.h>\n" + content + "\n")
               print("Unpacked:", path, len(content), "bytes")
           EOF
 
@@ -108,7 +104,8 @@ jobs:
           ELF2XEX        := $(XSDK_DIR)/tools/elf2xex.py
           ARCHFLAGS      := -mcpu=cell -mtune=cell -mbig-endian -ffunction-sections -fdata-sections
           INCLUDES       := -I$(SRC_DIR) -I$(XSDK_DIR)/include -I$(XSDK_DIR)/src \
-                            -I$(SDL_XENON_DIR)/include -I$(SDL_BUILD_DIR)/include-config-release -I$(SDL_BUILD_DIR)/include
+                            -I$(SDL_XENON_DIR)/include -I$(SDL_BUILD_DIR)/include-config-release -I$(SDL_BUILD_DIR)/include \
+                            -isystem $(HOME)/xsdk-gcc/powerpc-xsdk-elf/include
           CXXFLAGS       := -std=c++17 $(ARCHFLAGS) -O2 -DNDEBUG -fomit-frame-pointer $(INCLUDES) -Wall -fno-exceptions -fno-rtti
           LDFLAGS        := $(ARCHFLAGS) -T$(LINKER_SCRIPT) -Wl,--gc-sections -L$(SDL_BUILD_DIR) -L$(XSDK_DIR)/build
           LIBS           := -Wl,--start-group -lSDL3 -lxsdk -lstdc++ -lm -lc -Wl,--end-group
@@ -141,4 +138,3 @@ jobs:
         with:
           name: trust-your-legs-bob-xsdk-Release
           path: xenon/dist/default.xex
-
