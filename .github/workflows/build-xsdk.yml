@@ -4,15 +4,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      build_config:
-        description: "Build configuration"
-        required: false
-        default: "Release"
-        type: choice
-        options:
-          - Release
-          - Debug
 
 env:
   XSDK_DIR: ${{ github.workspace }}/deps/xsdk
@@ -20,33 +11,11 @@ env:
   TARGET_NAME: trust_your_legs_bob
 
 jobs:
-  build-xsdk:
-    name: Unpack & Build default.xex
+  toolchain:
+    name: Build & Cache Xbox 360 SDK (Runs Once)
     runs-on: ubuntu-22.04
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Split Bubu.txt into project files
-        run: |
-          python3 - << 'EOF'
-          import os, re
-          with open("Bubu.txt", "r", encoding="utf-8") as f:
-              text = f.read()
-          parts = re.split(r'// =+\s*// FILE:\s*([^\n\r]+?)\s*// =+\s*', text)
-          for i in range(1, len(parts), 2):
-              path = parts[i].strip()
-              if path.startswith(".github/"):
-                  continue
-              content = parts[i+1].lstrip("\r\n")
-              os.makedirs(os.path.dirname(path), exist_ok=True)
-              with open(path, "w", encoding="utf-8") as out:
-                  out.write(content)
-              print("Unpacked:", path)
-          EOF
-
-      - name: Install host build dependencies
+      - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -54,7 +23,7 @@ jobs:
             texinfo bison flex libgmp-dev libmpfr-dev \
             libmpc-dev zlib1g-dev curl unzip
 
-      - name: Cache xenosworks/xsdk toolchain & libraries
+      - name: Cache xsdk + SDL3
         id: cache-xsdk
         uses: actions/cache@v4
         with:
@@ -62,57 +31,70 @@ jobs:
             deps/xsdk
             deps/SDL-xenon
             ~/xsdk-gcc
-          key: xenosworks-xsdk-sdl3-${{ runner.os }}-v3
+          key: xenosworks-xsdk-sdl3-v5
 
-      - name: Clone & build xenosworks/xsdk toolchain and libxsdk.a
+      - name: Build xsdk & SDL-xenon
         if: steps.cache-xsdk.outputs.cache-hit != 'true'
         run: |
           mkdir -p deps
-          git clone --depth=1 https://github.com/xenosworks/xsdk.git "${XSDK_DIR}"
+          GH="https://github.com"
+          git clone --depth=1 "${GH}/xenosworks/xsdk.git" "${XSDK_DIR}"
           cd "${XSDK_DIR}"
           bash tools/toolchain/build.sh
           export PATH="$HOME/xsdk-gcc/bin:$PATH"
           make build/libxsdk.a -j"$(nproc)"
-          ls -lh "${XSDK_DIR}/build/libxsdk.a"
-
-      - name: Clone & build xenosworks/SDL-xenon (SDL3)
-        if: steps.cache-xsdk.outputs.cache-hit != 'true'
-        run: |
-          export PATH="$HOME/xsdk-gcc/bin:$PATH"
-          git clone --depth=1 -b xenon https://github.com/xenosworks/SDL-xenon.git "${SDL_XENON_DIR}"
+          git clone --depth=1 -b xenon "${GH}/xenosworks/SDL-xenon.git" "${SDL_XENON_DIR}"
           cmake -S "${SDL_XENON_DIR}" -B "${SDL_XENON_DIR}/build-xsdk" -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="${XSDK_DIR}/cmake/xsdk.cmake" \
             -DCMAKE_BUILD_TYPE=Release \
-            -DSDL_SHARED=OFF \
-            -DSDL_STATIC=ON
+            -DSDL_SHARED=OFF -DSDL_STATIC=ON
           cmake --build "${SDL_XENON_DIR}/build-xsdk"
 
-      - name: Add powerpc-xsdk-elf toolchain to PATH
-        run: |
-          echo "$HOME/xsdk-gcc/bin" >> "$GITHUB_PATH"
-          echo "BUILD_CONFIG=${{ inputs.build_config || 'Release' }}" >> "$GITHUB_ENV"
+  build-game:
+    name: Unpack & Compile default.xex (45s)
+    needs: toolchain
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Compile Trust Your Legs Bob (C++17 / SDL3)
+      - name: Restore cached xsdk + SDL3
+        uses: actions/cache@v4
+        with:
+          path: |
+            deps/xsdk
+            deps/SDL-xenon
+            ~/xsdk-gcc
+          key: xenosworks-xsdk-sdl3-v5
+
+      - name: Split Bubu.txt into project files
+        run: |
+          python3 - << 'EOF'
+          import os, re
+          with open("Bubu.txt", "r", encoding="utf-8") as f:
+              text = f.read()
+          parts = re.split(r'// =+\s*// FILE:\s*([^\s/]+(?:/[^\s/]+)+)\s*// =+\s*', text)
+          for i in range(1, len(parts), 2):
+              path = parts[i].strip()
+              if path.startswith(".github/"):
+                  continue
+              content = parts[i+1].lstrip("\r\n ")
+              os.makedirs(os.path.dirname(path), exist_ok=True)
+              with open(path, "w", encoding="utf-8") as out:
+                  out.write(content)
+              print("Unpacked:", path)
+          EOF
+
+      - name: Compile & Pack default.xex
         working-directory: xenon
         run: |
-          make clean
-          make \
-            XSDK_DIR="${XSDK_DIR}" \
-            SDL_XENON_DIR="${SDL_XENON_DIR}" \
-            CONFIG="${BUILD_CONFIG}" \
-            -j"$(nproc)"
-
-      - name: Pack ELF into retail default.xex
-        working-directory: xenon
-        run: |
+          export PATH="$HOME/xsdk-gcc/bin:$PATH"
+          make XSDK_DIR="${XSDK_DIR}" SDL_XENON_DIR="${SDL_XENON_DIR}" CONFIG=Release -j"$(nproc)"
           mkdir -p dist
-          python3 "${XSDK_DIR}/tools/elf2xex.py" \
-            "build/${TARGET_NAME}.elf" \
-            "dist/default.xex"
+          python3 "${XSDK_DIR}/tools/elf2xex.py" "build/${TARGET_NAME}.elf" "dist/default.xex"
 
-      - name: Upload Xbox 360 default.xex artifact
+      - name: Upload default.xex
         uses: actions/upload-artifact@v4
         with:
-          name: trust-your-legs-bob-xsdk-${{ inputs.build_config || 'Release' }}
+          name: trust-your-legs-bob-xsdk-Release
           path: xenon/dist/default.xex
-          retention-days: 30
